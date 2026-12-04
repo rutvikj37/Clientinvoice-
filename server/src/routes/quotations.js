@@ -1,6 +1,6 @@
 const express = require('express');
 const { db, logActivity } = require('../db');
-const { createDoc, updateDoc, getDoc, listDocs } = require('../services/documents');
+const { createDoc, updateDoc, getDoc, listDocs, nextDocNo } = require('../services/documents');
 const { applyInvoiceStock } = require('../services/inventory');
 const { shareInfo, sendEmail, sendWhatsApp, sendPdf, zipPdfs } = require('./docShared');
 const { today, HttpError } = require('../services/util');
@@ -10,6 +10,15 @@ const { copyFields } = require('./invoices');
 const router = express.Router();
 const bulkRouter = express.Router();
 router.use('/bulk', bulkRouter);
+
+/** Hard-delete any quotation except ones already converted to an invoice. */
+async function deleteQuotation(companyId, q) {
+  if (q.status === 'converted' || q.converted_invoice_id) {
+    throw new HttpError(400, `${q.doc_no}: converted quotations cannot be deleted. Delete the linked invoice first.`);
+  }
+  await db.prepare('DELETE FROM quotations WHERE id = ?').run(q.id);
+  await nextDocNo(companyId, 'quotation', q.doc_date);
+}
 
 async function mustGet(req, id = req.params.id) {
   const q = await getDoc('quotation', req.companyId, id);
@@ -39,8 +48,7 @@ router.put('/:id', async (req, res) => {
 });
 router.delete('/:id', async (req, res) => {
   const q = await mustGet(req);
-  if (q.status !== 'draft') throw new HttpError(400, 'Only draft quotations can be deleted');
-  await db.prepare('DELETE FROM quotations WHERE id = ?').run(q.id);
+  await deleteQuotation(req.companyId, q);
   res.json({ ok: true });
 });
 
@@ -124,7 +132,7 @@ bulkRouter.post('/:action', async (req, res) => {
       if (action === 'email') { await sendEmail(req, 'quotation', q); if (q.status === 'draft') await setStatus(req, q, 'sent'); }
       else if (action === 'whatsapp') { extra = await sendWhatsApp(req, 'quotation', q); if (q.status === 'draft') await setStatus(req, q, 'sent'); }
       else if (action === 'convert') { const inv = await convert(req, q); extra = { invoice_no: inv.doc_no }; }
-      else if (action === 'delete') { if (q.status !== 'draft') throw new HttpError(400, 'only drafts can be deleted'); await db.prepare('DELETE FROM quotations WHERE id = ?').run(q.id); }
+      else if (action === 'delete') { await deleteQuotation(req.companyId, q); }
       else throw new HttpError(400, `Unknown action ${action}`);
       results.push({ id, doc_no: q.doc_no, party: q.party?.name, ok: true, ...extra });
     } catch (e) { results.push({ id, doc_no: q.doc_no, party: q.party?.name, ok: false, error: e.message }); }

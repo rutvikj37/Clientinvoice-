@@ -107,9 +107,7 @@ export default function DocView({ kind }) {
 
   const cancelAllowed = kind === 'invoice' ? !['cancelled', 'draft'].includes(d.status) && !(d.amount_paid > 0)
     : kind === 'quotation' ? ['draft', 'sent', 'accepted', 'rejected'].includes(d.status) : (d.allowed_actions || []).includes('cancel');
-  const deleteAllowed = kind === 'po'
-    ? ['draft', 'rejected', 'cancelled'].includes(d.status)
-    : d.status === 'draft';
+  const deleteAllowed = kind === 'quotation' ? d.status !== 'converted' : true;
 
   return (
     <>
@@ -136,12 +134,12 @@ export default function DocView({ kind }) {
         </div>
         {(cancelAllowed || deleteAllowed) && (
           <div className="action-group action-group-danger">
-            {cancelAllowed && !(kind === 'po' && deleteAllowed) && (
+            {cancelAllowed && (
               <button className="btn btn-danger-ghost" onClick={() => setReason({ action: 'cancel', title: `Cancel this ${cfg.label.toLowerCase()}?` })}>Cancel</button>
             )}
             {deleteAllowed && (
               <button className="btn btn-danger-ghost" onClick={async () => {
-                if (!confirm(kind === 'po' ? `Delete PO ${d.doc_no}? This cannot be undone.` : 'Delete this draft?')) return;
+                if (!confirm(`Delete ${cfg.label.toLowerCase()} ${d.doc_no}? This cannot be undone.`)) return;
                 try { await api.del(`${cfg.api}/${d.id}`); nav(cfg.path); } catch (e) { toast(e.message, 'error'); }
               }}>Delete</button>
             )}

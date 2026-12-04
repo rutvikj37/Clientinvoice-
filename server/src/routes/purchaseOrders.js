@@ -23,18 +23,26 @@ const TRANSITIONS = {
   reset: { from: ['pending_approval', 'approved', 'sent', 'rejected', 'cancelled'] },
 };
 
-/** Hard-delete only when no goods flow has started — clean up drafts / rejected / cancelled test POs. */
-const DELETABLE = new Set(['draft', 'rejected', 'cancelled']);
-
-async function deletePo(companyId, po) {
-  if (!DELETABLE.has(po.status)) {
-    throw new HttpError(400, `${po.doc_no}: only draft, rejected, or cancelled POs can be deleted. Cancel it instead.`);
-  }
-  const received = (await db.prepare('SELECT COALESCE(SUM(received_qty),0) AS r FROM po_items WHERE doc_id = ?').get(po.id)).r;
-  if (received > 0) {
-    throw new HttpError(400, `${po.doc_no}: cannot delete after goods have been received`);
-  }
-  await db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(po.id);
+/** Hard-delete any PO; reverse GRN stock first when goods were received. */
+async function deletePo(companyId, po, userId) {
+  await db.transaction(async () => {
+    const items = await db.prepare(
+      'SELECT * FROM po_items WHERE doc_id = ? AND product_id IS NOT NULL AND COALESCE(received_qty,0) > 0'
+    ).all(po.id);
+    for (const it of items) {
+      await moveStock({
+        companyId,
+        productId: it.product_id,
+        qty: -it.received_qty,
+        type: 'OUT',
+        refType: 'po',
+        refId: po.id,
+        note: `Reversed on delete of ${po.doc_no}`,
+        userId,
+      });
+    }
+    await db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(po.id);
+  });
   // Clear a stale high po_seq_next when the FY prefix has no remaining docs.
   await nextDocNo(companyId, 'po', po.doc_date);
 }
@@ -79,7 +87,7 @@ router.put('/:id', async (req, res) => {
 });
 router.delete('/:id', async (req, res) => {
   const po = await mustGet(req);
-  await deletePo(req.companyId, po);
+  await deletePo(req.companyId, po, req.user.id);
   res.json({ ok: true });
 });
 router.post('/:id/duplicate', async (req, res) => {
@@ -199,7 +207,7 @@ bulkRouter.post('/:action', async (req, res) => {
       else if (action === 'email') extra = await send(req, po, { channel: 'email' });
       else if (action === 'whatsapp') extra = await send(req, po, { channel: 'whatsapp' });
       else if (action === 'cancel') { transition(req, po, 'cancel'); await setStatus(po.id, 'cancelled'); await logActivity(req.companyId, 'po', po.id, 'cancelled', null, req.user.id); }
-      else if (action === 'delete') { await deletePo(req.companyId, po); }
+      else if (action === 'delete') { await deletePo(req.companyId, po, req.user.id); }
       else throw new HttpError(400, `Unknown action ${action}`);
       results.push({ id, doc_no: po.doc_no, party: po.party?.name, ok: true, ...extra });
     } catch (e) { results.push({ id, doc_no: po.doc_no, party: po.party?.name, ok: false, error: e.message }); }

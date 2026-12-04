@@ -1,10 +1,26 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
 const { db, logActivity } = require('../db');
-const { createDoc, updateDoc, getDoc, listDocs } = require('../services/documents');
+const { createDoc, updateDoc, getDoc, listDocs, nextDocNo } = require('../services/documents');
 const { applyInvoiceStock } = require('../services/inventory');
 const { shareInfo, sendEmail, sendWhatsApp, sendPdf, zipPdfs } = require('./docShared');
 const { today, round2, HttpError } = require('../services/util');
+
+/** Hard-delete any invoice: restore stock if needed, cascade payments, unlink source quotation. */
+async function deleteInvoice(req, inv) {
+  await db.transaction(async () => {
+    if (inv.stock_applied) await applyInvoiceStock(inv, +1, req.user.id);
+    // invoice_payments cascade via FK ON DELETE CASCADE
+    await db.prepare('DELETE FROM invoices WHERE id = ?').run(inv.id);
+    if (inv.quotation_id) {
+      await db.prepare(
+        "UPDATE quotations SET status = 'accepted', converted_invoice_id = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND converted_invoice_id = ?"
+      ).run(inv.quotation_id, inv.id);
+    }
+  });
+  // Clear a stale high invoice_seq_next when the FY prefix has no remaining docs.
+  await nextDocNo(req.companyId, 'invoice', inv.doc_date);
+}
 
 const router = express.Router();
 // mounted first so '/bulk/email' is not captured by '/:id/email'
@@ -95,8 +111,7 @@ router.put('/:id', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
   const inv = await mustGet(req);
-  if (inv.status !== 'draft') throw new HttpError(400, 'Only draft invoices can be deleted. Cancel the invoice instead.');
-  await db.prepare('DELETE FROM invoices WHERE id = ?').run(inv.id);
+  await deleteInvoice(req, inv);
   res.json({ ok: true });
 });
 
@@ -274,10 +289,8 @@ bulkRouter.post('/:action', async (req, res) => {
       else if (action === 'mark-paid') await addPayment(req, inv, { mode: req.body.mode || 'Other' });
       else if (action === 'issue') await issue(req, inv);
       else if (action === 'cancel') await cancel(req, inv);
-      else if (action === 'delete') {
-        if (inv.status !== 'draft') throw new HttpError(400, 'only drafts can be deleted');
-        await db.prepare('DELETE FROM invoices WHERE id = ?').run(inv.id);
-      } else throw new HttpError(400, `Unknown action ${action}`);
+      else if (action === 'delete') { await deleteInvoice(req, inv); }
+      else throw new HttpError(400, `Unknown action ${action}`);
       results.push({ id, doc_no: inv.doc_no, party: inv.party?.name, ok: true, ...extra });
     } catch (e) {
       results.push({ id, doc_no: inv.doc_no, party: inv.party?.name, ok: false, error: e.message });

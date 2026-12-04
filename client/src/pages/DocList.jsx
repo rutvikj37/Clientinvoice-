@@ -8,9 +8,9 @@ import { EwayBillModal } from '../components/EwayBillModal.jsx';
 import { DOCS, canSend } from '../docs.js';
 
 const BULK = {
-  invoice: [['whatsapp', 'WhatsApp', 'btn-wa'], ['download', 'Download PDFs (ZIP)'], ['issue', 'Issue drafts'], ['mark-paid', 'Mark paid'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
-  quotation: [['whatsapp', 'WhatsApp', 'btn-wa'], ['email', 'Email'], ['download', 'Download PDFs (ZIP)'], ['convert', 'Convert to invoices'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
-  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (draft/rejected/cancelled)', 'btn-danger-ghost']],
+  invoice: [['whatsapp', 'WhatsApp', 'btn-wa'], ['download', 'Download PDFs (ZIP)'], ['issue', 'Issue drafts'], ['mark-paid', 'Mark paid'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete', 'btn-danger-ghost']],
+  quotation: [['whatsapp', 'WhatsApp', 'btn-wa'], ['email', 'Email'], ['download', 'Download PDFs (ZIP)'], ['convert', 'Convert to invoices'], ['delete', 'Delete', 'btn-danger-ghost']],
+  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete', 'btn-danger-ghost']],
 };
 
 export default function DocList({ kind }) {
@@ -85,9 +85,11 @@ export default function DocList({ kind }) {
         onClick: () => confirm(`Reset invoice ${r.doc_no} to draft?`) && act(() => api.post(`/invoices/${r.id}/reset`), 'Reset to draft'),
       },
       '-',
-      r.status === 'draft'
-        ? { label: 'Delete', danger: true, onClick: () => confirm('Delete this draft?') && act(() => api.del(`/invoices/${r.id}`), 'Deleted') }
-        : { label: 'Cancel invoice', danger: true, disabled: r.status === 'cancelled', onClick: () => confirm('Cancel this invoice? Stock will be returned.') && act(() => api.post(`/invoices/${r.id}/cancel`), 'Invoice cancelled') },
+      { label: 'Delete', danger: true, onClick: () => confirm(`Delete invoice ${r.doc_no}? This cannot be undone.`) && act(() => api.del(`/invoices/${r.id}`), 'Deleted') },
+      !['draft', 'cancelled'].includes(r.status) && {
+        label: 'Cancel invoice', danger: true, disabled: r.amount_paid > 0,
+        onClick: () => confirm('Cancel this invoice? Stock will be returned.') && act(() => api.post(`/invoices/${r.id}/cancel`), 'Invoice cancelled'),
+      },
     ];
     if (kind === 'quotation') return [
       ...common,
@@ -99,9 +101,11 @@ export default function DocList({ kind }) {
         onClick: () => confirm(`Reset quotation ${r.doc_no} to draft?`) && act(() => api.post(`/quotations/${r.id}/reset`), 'Reset to draft'),
       },
       '-',
-      r.status === 'draft'
-        ? { label: 'Delete', danger: true, onClick: () => confirm('Delete this draft?') && act(() => api.del(`/quotations/${r.id}`), 'Deleted') }
-        : { label: 'Cancel', danger: true, disabled: ['cancelled', 'converted'].includes(r.status), onClick: () => act(() => api.post(`/quotations/${r.id}/cancel`), 'Cancelled') },
+      r.status !== 'converted' && {
+        label: 'Delete', danger: true,
+        onClick: () => confirm(`Delete quotation ${r.doc_no}? This cannot be undone.`) && act(() => api.del(`/quotations/${r.id}`), 'Deleted'),
+      },
+      { label: 'Cancel', danger: true, disabled: ['cancelled', 'converted'].includes(r.status), onClick: () => act(() => api.post(`/quotations/${r.id}/cancel`), 'Cancelled') },
     ];
     return [
       ...common,
@@ -113,9 +117,8 @@ export default function DocList({ kind }) {
         onClick: () => confirm(`Reset PO ${r.doc_no} to draft?`) && act(() => api.post(`/purchase-orders/${r.id}/reset`), 'Reset to draft'),
       } : null,
       '-',
-      ['draft', 'rejected', 'cancelled'].includes(r.status)
-        ? { label: 'Delete', danger: true, onClick: () => confirm(`Delete PO ${r.doc_no}? This cannot be undone.`) && act(() => api.del(`/purchase-orders/${r.id}`), 'Deleted') }
-        : { label: 'Cancel PO', danger: true, disabled: !['pending_approval', 'approved', 'sent'].includes(r.status), onClick: () => act(() => api.post(`/purchase-orders/${r.id}/cancel`), 'Cancelled') },
+      { label: 'Delete', danger: true, onClick: () => confirm(`Delete PO ${r.doc_no}? This cannot be undone.`) && act(() => api.del(`/purchase-orders/${r.id}`), 'Deleted') },
+      { label: 'Cancel PO', danger: true, disabled: !['pending_approval', 'approved', 'sent', 'rejected'].includes(r.status), onClick: () => act(() => api.post(`/purchase-orders/${r.id}/cancel`), 'Cancelled') },
     ];
   };
 
