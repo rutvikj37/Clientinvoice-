@@ -26,6 +26,24 @@ export default function Settings() {
     const fd = new FormData(); fd.append('logo', file);
     try { const r = await api.upload('/company/logo', fd); setC({ ...c, logo_path: r.logo_path }); toast('Logo uploaded'); refresh(); } catch (e) { toast(e.message, 'error'); }
   };
+  const uploadSignature = async (file) => {
+    const fd = new FormData(); fd.append('signature', file);
+    try {
+      const r = await api.upload('/company/signature', fd);
+      setC({ ...c, signature_path: r.signature_path });
+      toast('Signature uploaded — it will auto-fit in the invoice signatory box');
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+  };
+  const removeSignature = async () => {
+    if (!confirm('Remove the authorised signature from documents?')) return;
+    try {
+      await api.del('/company/signature');
+      setC({ ...c, signature_path: null });
+      toast('Signature removed');
+      refresh();
+    } catch (e) { toast(e.message, 'error'); }
+  };
   const SaveBtn = () => isAdmin && <div className="save-row"><button className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : 'Save changes'}</button></div>;
 
   return (
@@ -40,6 +58,16 @@ export default function Settings() {
               {c.logo_path ? <img src={`/api/uploads/${c.logo_path}`} alt="Company logo" className="logo-preview" /> : <div className="logo-preview empty">No logo</div>}
               <label className="btn">Upload logo<input type="file" accept="image/png,image/jpeg" hidden onChange={(e) => e.target.files[0] && uploadLogo(e.target.files[0])} /></label>
               <span className="muted small">PNG or JPG, shown top-right on every document</span>
+            </div>
+            <div className="logo-row">
+              {c.signature_path
+                ? <img src={`/api/uploads/${c.signature_path}`} alt="Authorised signature" className="logo-preview signature-preview" />
+                : <div className="logo-preview signature-preview empty">No signature</div>}
+              <div className="logo-actions">
+                <label className="btn">Upload signature<input type="file" accept="image/png,image/jpeg" hidden onChange={(e) => e.target.files[0] && uploadSignature(e.target.files[0])} /></label>
+                {c.signature_path && <button type="button" className="btn btn-danger-ghost" onClick={removeSignature}>Remove</button>}
+              </div>
+              <span className="muted small">PNG (transparent preferred) or JPG — auto-fits in the Authorised Signatory box on invoices, quotations and POs</span>
             </div>
             <div className="form-grid cols-3">
               <Field label="Short name *"><input value={c.name || ''} onChange={set('name')} /></Field>

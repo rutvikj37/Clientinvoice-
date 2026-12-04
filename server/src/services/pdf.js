@@ -43,11 +43,13 @@ function box(doc, x, y, w, h, fill) {
   doc.rect(x, y, w, h).lineWidth(0.6).strokeColor(BORDER).stroke();
 }
 
-function logoPath(company) {
-  if (!company.logo_path) return null;
-  const p = path.join(DATA_DIR, 'uploads', path.basename(company.logo_path));
+function uploadPath(filename) {
+  if (!filename) return null;
+  const p = path.join(DATA_DIR, 'uploads', path.basename(filename));
   return fs.existsSync(p) ? p : null;
 }
+function logoPath(company) { return uploadPath(company.logo_path); }
+function signaturePath(company) { return uploadPath(company.signature_path); }
 
 /** label : value rows; returns bottom y */
 function kvRows(doc, x, y, rows, { labelW = 95, w = 260, size = 8 } = {}) {
@@ -346,16 +348,30 @@ function renderFooter(doc, y, kind, company, d) {
   // signature column is kept for printable invoices/quotations/POs.
   doc.font('Helvetica').fontSize(7.8);
   const termsH = terms ? doc.heightOfString(terms, { width: 330 }) : 0;
-  const h = Math.max(70, termsH + 22);
+  const sp = signaturePath(company);
+  // Taller box when a signature image is present so it can auto-fit without crowding the labels.
+  const h = Math.max(sp ? 95 : 70, termsH + 22);
   if (y + h > 815) { doc.addPage(); y = 28; }
   box(doc, L, y, W, h);
   doc.moveTo(L + 340, y).lineTo(L + 340, y + h).stroke();
   doc.font('Helvetica-Bold').text('General Conditions :', L + 6, y + 4);
   if (terms) doc.font('Helvetica').text(terms, L + 6, y + 15, { width: 330 });
-  doc.font('Helvetica-Bold').fontSize(8)
-    .text(`For ${(company.legal_name || company.name || '').toUpperCase()}`, L + 344, y + 5, { width: W - 350, align: 'center' });
+  const sigX = L + 344;
+  const sigW = W - 350;
+  doc.font('Helvetica-Bold').fontSize(8).fillColor('#000')
+    .text(`For ${(company.legal_name || company.name || '').toUpperCase()}`, sigX, y + 5, { width: sigW, align: 'center' });
+  if (sp) {
+    // Auto-fit signature inside the right box (centred between company name and "Authorised Signatory").
+    const imgX = sigX + 10;
+    const imgY = y + 18;
+    const imgW = sigW - 20;
+    const imgH = h - 36;
+    try {
+      doc.image(sp, imgX, imgY, { fit: [imgW, imgH], align: 'center', valign: 'center' });
+    } catch { /* bad image — leave blank for handwritten sign */ }
+  }
   doc.font('Helvetica').fontSize(7.5).fillColor('#444')
-    .text('Authorised Signatory', L + 344, y + h - 13, { width: W - 350, align: 'center' });
+    .text('Authorised Signatory', sigX, y + h - 13, { width: sigW, align: 'center' });
   y += h;
   if (company.tagline) {
     doc.font('Helvetica-Bold').fontSize(7).fillColor(ORANGE)

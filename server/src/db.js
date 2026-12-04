@@ -151,6 +151,7 @@ CREATE TABLE IF NOT EXISTS companies (
   email VARCHAR(255) NULL,
   website VARCHAR(255) NULL,
   logo_path VARCHAR(255) NULL,
+  signature_path VARCHAR(255) NULL,
   tagline VARCHAR(255) NULL,
   bank_name VARCHAR(255) NULL,
   bank_account VARCHAR(64) NULL,
@@ -427,6 +428,7 @@ async function initDb() {
   await ensureColumn('companies', 'invoice_seq_next', 'INT NULL');
   await ensureColumn('companies', 'quote_seq_next', 'INT NULL');
   await ensureColumn('companies', 'po_seq_next', 'INT NULL');
+  await ensureColumn('companies', 'signature_path', 'VARCHAR(255) NULL');
   await ensureColumn('invoices', 'eway_bill_no', 'VARCHAR(32) NULL');
   await ensureColumn('invoices', 'eway_bill_date', 'VARCHAR(32) NULL');
   await ensureColumn('invoices', 'eway_valid_upto', 'VARCHAR(32) NULL');

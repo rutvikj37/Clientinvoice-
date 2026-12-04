@@ -467,7 +467,9 @@ textarea { resize: vertical; }
 .settings-nav button { text-align: left; border: 0; background: none; font: inherit; padding: 9px 12px; border-radius: 7px; cursor: pointer; color: var(--muted); }
 .settings-nav button.active { background: #fff; color: var(--brand); font-weight: 600; box-shadow: var(--shadow); }
 .logo-row { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+.logo-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .logo-preview { width: 120px; height: 80px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.logo-preview.signature-preview { width: 160px; height: 70px; background: repeating-conic-gradient(#f3f3f3 0% 25%, #fff 0% 50%) 50% / 12px 12px; }
 .logo-preview.empty { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 
 /* ---------- modal & toast ---------- */

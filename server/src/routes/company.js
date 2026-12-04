@@ -14,14 +14,24 @@ const FIELDS = ['name', 'legal_name', 'gstin', 'pan', 'address', 'city', 'state'
   'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'smtp_pass', 'smtp_from', 'wa_phone_number_id', 'wa_access_token',
   'email_subject_template', 'email_body_template', 'whatsapp_template'];
 
-const upload = multer({
+const fs = require('fs');
+const uploadDir = path.join(DATA_DIR, 'uploads');
+const imageUpload = (prefix) => multer({
   storage: multer.diskStorage({
-    destination: path.join(DATA_DIR, 'uploads'),
-    filename: (req, file, cb) => cb(null, `logo-${req.companyId}-${Date.now()}${path.extname(file.originalname).toLowerCase()}`),
+    destination: uploadDir,
+    filename: (req, file, cb) => cb(null, `${prefix}-${req.companyId}-${Date.now()}${path.extname(file.originalname).toLowerCase()}`),
   }),
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (req, file, cb) => cb(null, /image\/(png|jpe?g)/.test(file.mimetype)),
 });
+const uploadLogo = imageUpload('logo');
+const uploadSignature = imageUpload('signature');
+
+function unlinkUpload(filename) {
+  if (!filename) return;
+  const p = path.join(uploadDir, path.basename(filename));
+  try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch { /* ignore */ }
+}
 
 async function present(c) {
   return {
@@ -60,10 +70,28 @@ router.put('/', requireAdmin, async (req, res) => {
   res.json(await present(await db.prepare('SELECT * FROM companies WHERE id = ?').get(req.companyId)));
 });
 
-router.post('/logo', requireAdmin, upload.single('logo'), async (req, res) => {
+router.post('/logo', requireAdmin, uploadLogo.single('logo'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Upload a PNG or JPG image under 2MB' });
+  const prev = await db.prepare('SELECT logo_path FROM companies WHERE id = ?').get(req.companyId);
   await db.prepare('UPDATE companies SET logo_path = ? WHERE id = ?').run(req.file.filename, req.companyId);
+  if (prev?.logo_path && prev.logo_path !== req.file.filename) unlinkUpload(prev.logo_path);
   res.json({ logo_path: req.file.filename });
+});
+
+/** Authorised-signatory image shown in the signature box on invoices, quotations and POs. */
+router.post('/signature', requireAdmin, uploadSignature.single('signature'), async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Upload a PNG or JPG signature under 2MB (transparent PNG works best)' });
+  const prev = await db.prepare('SELECT signature_path FROM companies WHERE id = ?').get(req.companyId);
+  await db.prepare('UPDATE companies SET signature_path = ? WHERE id = ?').run(req.file.filename, req.companyId);
+  if (prev?.signature_path && prev.signature_path !== req.file.filename) unlinkUpload(prev.signature_path);
+  res.json({ signature_path: req.file.filename });
+});
+
+router.delete('/signature', requireAdmin, async (req, res) => {
+  const prev = await db.prepare('SELECT signature_path FROM companies WHERE id = ?').get(req.companyId);
+  await db.prepare('UPDATE companies SET signature_path = NULL WHERE id = ?').run(req.companyId);
+  unlinkUpload(prev?.signature_path);
+  res.json({ ok: true, signature_path: null });
 });
 
 /** Reset invoice / quotation / PO number sequence so the next auto number starts from 001. */
