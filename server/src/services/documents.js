@@ -315,6 +315,6 @@ async function listDocs(kind, companyId, { status, party_id, from, to, q, batch_
 }
 
 module.exports = {
-  KINDS, kindOf, getCompany, financialYear, nextDocNo, advanceDocSeq, resetDocSequence,
+  KINDS, kindOf, getCompany, financialYear, parseSeqSuffix, nextDocNo, advanceDocSeq, resetDocSequence,
   isInterstate, normaliseItems, createDoc, updateDoc, getDoc, listDocs, HEADER_FIELDS,
 };
