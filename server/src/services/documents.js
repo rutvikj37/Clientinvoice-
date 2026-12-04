@@ -37,10 +37,19 @@ function financialYear(dateStr = today()) {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
+/** Numeric part after the FY/number prefix, e.g. MCH/2026-27/004 -> 4 */
+function parseSeqSuffix(docNo, prefix) {
+  if (!docNo || !String(docNo).startsWith(prefix)) return null;
+  const m = String(docNo).slice(prefix.length).trim().match(/^(\d+)/);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 /**
  * Next number for prefix like "MCH/{FY}/" -> MCH/2026-27/004.
  * Sequence restarts each FY because the prefix changes.
- * If company.*_seq_next is set (after Reset sequence), starts from that value and skips taken numbers.
+ * After Settings -> Reset sequence, *_seq_next is 1 and we pick the first free number from there.
+ * When no documents exist for this prefix, always start at 001 and clear a stale high *_seq_next.
  */
 async function nextDocNo(companyId, kind, dateStr) {
   const cfg = kindOf(kind);
@@ -51,19 +60,23 @@ async function nextDocNo(companyId, kind, dateStr) {
   const used = new Set();
   let max = 0;
   for (const r of rows) {
-    const n = Number(r.doc_no.slice(prefix.length));
-    if (Number.isInteger(n) && n > 0) {
+    const n = parseSeqSuffix(r.doc_no, prefix);
+    if (n) {
       used.add(n);
       if (n > max) max = n;
     }
   }
-  const seed = Number(company[cfg.seqField]);
   let next;
-  if (Number.isInteger(seed) && seed > 0) {
-    next = seed;
-    while (used.has(next)) next += 1;
+  if (used.size === 0) {
+    next = 1;
+    // Stale counter left after deletes used to force 008+ even with no documents.
+    if (company[cfg.seqField] != null && company[cfg.seqField] !== '') {
+      await db.prepare(`UPDATE companies SET ${cfg.seqField} = NULL WHERE id = ?`).run(companyId);
+    }
   } else {
-    next = max + 1;
+    const seed = Number(company[cfg.seqField]);
+    next = Number.isInteger(seed) && seed > 0 ? seed : max + 1;
+    while (used.has(next)) next += 1;
   }
   return `${prefix}${String(next).padStart(padding, '0')}`;
 }
@@ -73,9 +86,8 @@ async function advanceDocSeq(companyId, kind, docNo, dateStr) {
   const cfg = kindOf(kind);
   const company = await getCompany(companyId);
   const prefix = String(company[cfg.prefix] || '').replace(/\{FY\}/g, financialYear(dateStr || today()));
-  if (!docNo.startsWith(prefix)) return;
-  const n = Number(docNo.slice(prefix.length));
-  if (!Number.isInteger(n) || n < 1) return;
+  const n = parseSeqSuffix(docNo, prefix);
+  if (!n) return;
   const current = Number(company[cfg.seqField]);
   const next = n + 1;
   if (!Number.isInteger(current) || current < next) {
