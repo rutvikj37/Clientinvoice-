@@ -108,30 +108,37 @@ export default function Settings() {
                 <h4>Reset number sequence</h4>
                 <p className="muted small">
                   Use this when going live so the next document starts from <code>…/001</code>.
-                  Existing documents keep their numbers. If <code>001</code> already exists, the next free number is used — delete test documents first if you need a clean <code>001</code>.
+                  Existing documents keep their numbers. Reset cannot invent a duplicate — if <code>…/001</code> still exists for that document type, the next free number (e.g. <code>002</code>) is used. Delete that document first for a clean <code>001</code>.
                 </p>
                 <div className="seq-reset-actions">
                   {[
                     ['invoice', 'Invoices', c.next_numbers?.invoice],
                     ['quotation', 'Quotations', c.next_numbers?.quotation],
                     ['po', 'Purchase orders', c.next_numbers?.po],
-                  ].map(([kind, label, next]) => (
+                  ].map(([kind, label, next]) => {
+                    const endsWith001 = /\/0*1$/.test(String(next || ''));
+                    return (
                     <div key={kind} className="seq-reset-row">
                       <div>
                         <b>{label}</b>
-                        <div className="muted small">Next would be {next || '—'}</div>
+                        <div className="muted small">
+                          Next would be {next || '—'}
+                          {next && !endsWith001 ? ' — 001 is taken; delete that document to free it' : ''}
+                        </div>
                       </div>
                       <button
                         type="button"
                         className="btn btn-sm"
                         disabled={saving}
                         onClick={async () => {
-                          if (!confirm(`Reset ${label.toLowerCase()} sequence to start from 001?\n\nNext new document will use the first free number from 001.`)) return;
+                          if (!confirm(`Reset ${label.toLowerCase()} sequence to start from 001?\n\nIf 001 already exists, the next free number is used instead — delete that document first for a clean 001.`)) return;
                           setSaving(true);
                           try {
                             const r = await api.post('/company/reset-sequence', { kind });
                             setC(r.company);
-                            toast(`${label} sequence reset. Next: ${r.next}`);
+                            const got001 = /\/0*1$/.test(String(r.next || ''));
+                            if (got001) toast(`${label} sequence reset. Next: ${r.next}`);
+                            else toast(`${label} reset applied, but next is ${r.next} because …/001 already exists. Delete that document, then reset again.`, 'error');
                             refresh();
                           } catch (e) { toast(e.message, 'error'); }
                           finally { setSaving(false); }
@@ -140,7 +147,8 @@ export default function Settings() {
                         Reset to 001
                       </button>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
