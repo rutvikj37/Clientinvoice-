@@ -8,9 +8,9 @@ import { EwayBillModal } from '../components/EwayBillModal.jsx';
 import { DOCS, canSend } from '../docs.js';
 
 const BULK = {
-  invoice: [['whatsapp', 'WhatsApp', 'btn-wa'], ['download', 'Download PDFs (ZIP)'], ['issue', 'Issue drafts'], ['mark-paid', 'Mark paid'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete drafts', 'btn-danger-ghost']],
-  quotation: [['whatsapp', 'WhatsApp', 'btn-wa'], ['email', 'Email'], ['download', 'Download PDFs (ZIP)'], ['convert', 'Convert to invoices'], ['delete', 'Delete drafts', 'btn-danger-ghost']],
-  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete drafts', 'btn-danger-ghost']],
+  invoice: [['whatsapp', 'WhatsApp', 'btn-wa'], ['download', 'Download PDFs (ZIP)'], ['issue', 'Issue drafts'], ['mark-paid', 'Mark paid'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
+  quotation: [['whatsapp', 'WhatsApp', 'btn-wa'], ['email', 'Email'], ['download', 'Download PDFs (ZIP)'], ['convert', 'Convert to invoices'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
+  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
 };
 
 export default function DocList({ kind }) {

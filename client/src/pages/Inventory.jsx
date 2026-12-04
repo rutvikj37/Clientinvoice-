@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, money } from '../api.js';
 import { useLoad, PageHead, Modal, Field, Empty, useToast, ActionMenu } from '../components/ui.jsx';
+import { BulkResultModal } from '../components/SendDialogs.jsx';
 
 const EMPTY = { sku: '', name: '', hsn: '', unit: 'Nos', type: 'finished', category: '', sale_price: '', purchase_price: '', tax_rate: 18, reorder_level: 0, location: '', opening_stock: '' };
 
@@ -65,11 +66,29 @@ export default function Inventory() {
   const [edit, setEdit] = useState(null);
   const [adjust, setAdjust] = useState(null);
   const [historyFor, setHistoryFor] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [bulkResult, setBulkResult] = useState(null);
+  const [busy, setBusy] = useState(false);
   const toast = useToast();
   const summary = useLoad(() => api.get('/products/summary'), [edit, adjust]);
   const { data, reload } = useLoad(() => api.get(`/products?q=${encodeURIComponent(q)}&low=${low ? 1 : ''}&type=${type}`), [q, low, type]);
   const moves = useLoad(() => (tab === 'moves' || historyFor ? api.get(`/products/movements${historyFor ? `?product_id=${historyFor.id}` : ''}`) : Promise.resolve([])), [tab, historyFor]);
   const s = summary.data || {};
+  const rows = data || [];
+  const allChecked = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggle = (id) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); };
+  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(rows.map((r) => r.id)));
+  const bulkDelete = async () => {
+    const ids = [...selected];
+    if (!confirm(`Delete ${ids.length} item(s)? Items used in documents will be archived instead.`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post('/products/bulk/delete', { ids });
+      setBulkResult({ result: r, title: 'Delete items' });
+      setSelected(new Set());
+      reload();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
 
   return (
     <>
@@ -89,16 +108,24 @@ export default function Inventory() {
       {tab === 'items' ? (
         <>
           <div className="filters">
-            <input className="search" placeholder="Search item code, description, HSN…" value={q} onChange={(e) => setQ(e.target.value)} />
-            <select value={type} onChange={(e) => setType(e.target.value)}><option value="">All types</option><option value="finished">Finished goods</option><option value="raw">Raw material</option><option value="semi">Semi-finished</option><option value="consumable">Consumable</option><option value="service">Service</option></select>
+            <input className="search" placeholder="Search item code, description, HSN…" value={q} onChange={(e) => { setQ(e.target.value); setSelected(new Set()); }} />
+            <select value={type} onChange={(e) => { setType(e.target.value); setSelected(new Set()); }}><option value="">All types</option><option value="finished">Finished goods</option><option value="raw">Raw material</option><option value="semi">Semi-finished</option><option value="consumable">Consumable</option><option value="service">Service</option></select>
             {low && <button className="btn btn-sm" onClick={() => setParams({})}>Show all</button>}
           </div>
+          {selected.size > 0 && (
+            <div className="bulkbar">
+              <b>{selected.size} selected</b>
+              <button type="button" className="btn btn-sm btn-danger-ghost" disabled={busy} onClick={bulkDelete}>Delete</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>Clear</button>
+            </div>
+          )}
           <div className="card no-pad">
             {!data ? <p className="pad muted">Loading…</p> : data.length === 0 ? <Empty title="No items">Add items, or they are created automatically from Excel uploads.</Empty> : (
               <div className="table-wrap"><table className="table">
-                <thead><tr><th>Item Code</th><th>Description</th><th>HSN</th><th>Type</th><th className="num">Sell</th><th className="num">Cost</th><th className="num">GST</th><th className="num">In stock</th><th className="num">Reorder</th><th className="row-actions-head">Actions</th></tr></thead>
+                <thead><tr><th className="check"><input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="Select all" /></th><th>Item Code</th><th>Description</th><th>HSN</th><th>Type</th><th className="num">Sell</th><th className="num">Cost</th><th className="num">GST</th><th className="num">In stock</th><th className="num">Reorder</th><th className="row-actions-head">Actions</th></tr></thead>
                 <tbody>{data.map((p) => (
-                  <tr key={p.id} className={!p.is_active ? 'muted' : ''}>
+                  <tr key={p.id} className={`${!p.is_active ? 'muted' : ''} ${selected.has(p.id) ? 'selected' : ''}`.trim()}>
+                    <td className="check"><input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} /></td>
                     <td className="nowrap"><b>{p.sku || '–'}</b></td><td>{p.name}{p.location && <div className="muted small">{p.location}</div>}</td><td>{p.hsn}</td>
                     <td className="small">{p.type}</td><td className="num">{money(p.sale_price)}</td><td className="num">{money(p.purchase_price)}</td><td className="num">{p.tax_rate}%</td>
                     <td className={`num ${p.stock_qty <= p.reorder_level ? 'text-danger' : ''}`}><b>{+p.stock_qty}</b> {p.unit}</td><td className="num">{+p.reorder_level}</td>
@@ -120,6 +147,7 @@ export default function Inventory() {
       {edit && <Modal title={edit.id ? `Edit ${edit.name}` : 'New item'} onClose={() => setEdit(null)} wide><ProductForm initial={edit} onCancel={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} /></Modal>}
       {adjust && <AdjustModal product={adjust} onClose={() => setAdjust(null)} onSaved={() => { setAdjust(null); reload(); }} />}
       {historyFor && <Modal title={`Stock history · ${historyFor.name}`} onClose={() => setHistoryFor(null)} wide><Movements rows={moves.data} compact /></Modal>}
+      {bulkResult && <BulkResultModal {...bulkResult} onClose={() => setBulkResult(null)} />}
     </>
   );
 }

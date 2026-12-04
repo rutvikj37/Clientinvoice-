@@ -78,14 +78,45 @@ router.put('/:id', async (req, res) => {
   res.json(await db.prepare('SELECT * FROM products WHERE id = ?').get(req.params.id));
 });
 
-router.delete('/:id', async (req, res) => {
-  const used = await db.prepare('SELECT 1 FROM invoice_items WHERE product_id = ? UNION SELECT 1 FROM po_items WHERE product_id = ?').get(req.params.id, req.params.id);
+async function deleteProduct(companyId, id) {
+  const p = await db.prepare('SELECT id, name, sku FROM products WHERE id = ? AND company_id = ?').get(id, companyId);
+  if (!p) throw new HttpError(404, 'Product not found');
+  const used = await db.prepare('SELECT 1 FROM invoice_items WHERE product_id = ? UNION SELECT 1 FROM po_items WHERE product_id = ?').get(id, id);
   if (used) {
-    await db.prepare('UPDATE products SET is_active = 0 WHERE id = ? AND company_id = ?').run(req.params.id, req.companyId);
-    return res.json({ ok: true, archived: true });
+    await db.prepare('UPDATE products SET is_active = 0 WHERE id = ? AND company_id = ?').run(id, companyId);
+    return { product: p, archived: true };
   }
-  await db.prepare('DELETE FROM products WHERE id = ? AND company_id = ?').run(req.params.id, req.companyId);
-  res.json({ ok: true });
+  await db.prepare('DELETE FROM products WHERE id = ? AND company_id = ?').run(id, companyId);
+  return { product: p, archived: false };
+}
+
+router.post('/bulk/delete', async (req, res) => {
+  const ids = (req.body?.ids || []).map(Number).filter(Boolean);
+  if (!ids.length) throw new HttpError(400, 'Select at least one item');
+  const results = [];
+  for (const id of ids) {
+    try {
+      const { product, archived } = await deleteProduct(req.companyId, id);
+      const label = product.sku ? `${product.sku} · ${product.name}` : product.name;
+      results.push({
+        id,
+        doc_no: label,
+        party: archived ? 'Archived (used in documents)' : 'Deleted',
+        ok: true,
+        archived,
+      });
+    } catch (e) {
+      const p = await db.prepare('SELECT name, sku FROM products WHERE id = ? AND company_id = ?').get(id, req.companyId);
+      const label = p ? (p.sku ? `${p.sku} · ${p.name}` : p.name) : `#${id}`;
+      results.push({ id, doc_no: label, party: '', ok: false, error: e.message });
+    }
+  }
+  res.json({ results, success: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
+});
+
+router.delete('/:id', async (req, res) => {
+  const { archived } = await deleteProduct(req.companyId, Number(req.params.id));
+  res.json({ ok: true, archived: archived || undefined });
 });
 
 // Stock in / out / set-to (physical count)

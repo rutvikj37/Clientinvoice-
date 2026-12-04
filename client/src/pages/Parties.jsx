@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, money } from '../api.js';
 import { useLoad, PageHead, Modal, Field, Empty, useToast, ActionMenu } from '../components/ui.jsx';
+import { BulkResultModal } from '../components/SendDialogs.jsx';
 
 const EMPTY = { code: '', name: '', contact_person: '', phone: '', email: '', gstin: '', address: '', city: '', state: '', pincode: '', payment_terms: '' };
 
@@ -48,21 +49,47 @@ export default function Parties({ kind }) {
   const word = kind === 'vendors' ? 'Vendor' : 'Customer';
   const [q, setQ] = useState('');
   const [edit, setEdit] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [bulkResult, setBulkResult] = useState(null);
+  const [busy, setBusy] = useState(false);
   const toast = useToast();
   const { data, reload } = useLoad(() => api.get(`/${kind}?q=${encodeURIComponent(q)}`), [q, kind]);
-  const del = async (p) => { if (!confirm(`Delete ${p.name}?`)) return; try { await api.del(`/${kind}/${p.id}`); reload(); } catch (e) { toast(e.message, 'error'); } };
+  const rows = data || [];
+  const allChecked = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggle = (id) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); };
+  const toggleAll = () => setSelected(allChecked ? new Set() : new Set(rows.map((r) => r.id)));
+  const del = async (p) => { if (!confirm(`Delete ${p.name}?`)) return; try { await api.del(`/${kind}/${p.id}`); toast('Deleted'); reload(); } catch (e) { toast(e.message, 'error'); } };
+  const bulkDelete = async () => {
+    const ids = [...selected];
+    if (!confirm(`Delete ${ids.length} ${word.toLowerCase()}(s)? Parties linked to invoices, quotations or POs will be skipped.`)) return;
+    setBusy(true);
+    try {
+      const r = await api.post(`/${kind}/bulk/delete`, { ids });
+      setBulkResult({ result: r, title: `Delete ${word.toLowerCase()}s` });
+      setSelected(new Set());
+      reload();
+    } catch (e) { toast(e.message, 'error'); } finally { setBusy(false); }
+  };
   return (
     <>
       <PageHead title={`${word}s`} sub={kind === 'vendors' ? 'Suppliers you raise purchase orders to' : 'Buyers you send quotations and invoices to'}>
         <button className="btn btn-primary" onClick={() => setEdit({})}>+ New {word.toLowerCase()}</button>
       </PageHead>
-      <div className="filters"><input className="search" placeholder="Search name, code, GST No., phone…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="filters"><input className="search" placeholder="Search name, code, GST No., phone…" value={q} onChange={(e) => { setQ(e.target.value); setSelected(new Set()); }} /></div>
+      {selected.size > 0 && (
+        <div className="bulkbar">
+          <b>{selected.size} selected</b>
+          <button type="button" className="btn btn-sm btn-danger-ghost" disabled={busy} onClick={bulkDelete}>Delete</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelected(new Set())}>Clear</button>
+        </div>
+      )}
       <div className="card no-pad">
         {!data ? <p className="pad muted">Loading…</p> : data.length === 0 ? <Empty title={`No ${word.toLowerCase()}s yet`}>Add one, or they will be created automatically from Excel uploads.</Empty> : (
           <div className="table-wrap"><table className="table">
-            <thead><tr><th>Code</th><th>Name</th><th>GST No.</th><th>State</th><th>Contact</th>{kind === 'customers' ? <><th className="num">Invoices</th><th className="num">Outstanding</th></> : <th className="num">POs</th>}<th className="row-actions-head">Actions</th></tr></thead>
+            <thead><tr><th className="check"><input type="checkbox" checked={allChecked} onChange={toggleAll} aria-label="Select all" /></th><th>Code</th><th>Name</th><th>GST No.</th><th>State</th><th>Contact</th>{kind === 'customers' ? <><th className="num">Invoices</th><th className="num">Outstanding</th></> : <th className="num">POs</th>}<th className="row-actions-head">Actions</th></tr></thead>
             <tbody>{data.map((p) => (
-              <tr key={p.id}>
+              <tr key={p.id} className={selected.has(p.id) ? 'selected' : ''}>
+                <td className="check"><input type="checkbox" checked={selected.has(p.id)} onChange={() => toggle(p.id)} aria-label={`Select ${p.name}`} /></td>
                 <td className="nowrap">{p.code || '–'}</td>
                 <td><b>{p.name}</b>{p.contact_person && <div className="muted small">{p.contact_person}</div>}</td>
                 <td className="small">{p.gstin || '–'}</td><td>{p.state || '–'}</td>
@@ -86,6 +113,7 @@ export default function Parties({ kind }) {
       {edit && <Modal title={edit.id ? `Edit ${edit.name}` : `New ${word.toLowerCase()}`} onClose={() => setEdit(null)} wide>
         <PartyForm kind={kind} initial={edit} onCancel={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />
       </Modal>}
+      {bulkResult && <BulkResultModal {...bulkResult} onClose={() => setBulkResult(null)} />}
     </>
   );
 }

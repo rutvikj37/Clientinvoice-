@@ -5,8 +5,37 @@ const { stateCodeFor } = require('../services/util');
 
 const FIELDS = ['code', 'name', 'contact_person', 'email', 'phone', 'gstin', 'address', 'city', 'state', 'pincode', 'payment_terms'];
 
+async function deleteParty(table, companyId, id) {
+  const row = await db.prepare(`SELECT id, name, code FROM ${table} WHERE id = ? AND company_id = ?`).get(id, companyId);
+  if (!row) throw new Error('Not found');
+  const used = table === 'customers'
+    ? await db.prepare('SELECT 1 FROM invoices WHERE party_id = ? UNION SELECT 1 FROM quotations WHERE party_id = ?').get(id, id)
+    : await db.prepare('SELECT 1 FROM purchase_orders WHERE party_id = ?').get(id);
+  if (used) {
+    const word = table === 'customers' ? 'customer has invoices or quotations' : 'vendor has purchase orders';
+    throw new Error(`Cannot delete: this ${word}`);
+  }
+  await db.prepare(`DELETE FROM ${table} WHERE id = ? AND company_id = ?`).run(id, companyId);
+  return row;
+}
+
 function partyRouter(table) {
   const router = express.Router();
+  router.post('/bulk/delete', async (req, res) => {
+    const ids = (req.body?.ids || []).map(Number).filter(Boolean);
+    if (!ids.length) return res.status(400).json({ error: 'Select at least one' });
+    const results = [];
+    for (const id of ids) {
+      try {
+        const row = await deleteParty(table, req.companyId, id);
+        results.push({ id, doc_no: row.name, party: row.code || '', ok: true });
+      } catch (e) {
+        const row = await db.prepare(`SELECT name, code FROM ${table} WHERE id = ? AND company_id = ?`).get(id, req.companyId);
+        results.push({ id, doc_no: row?.name || `#${id}`, party: row?.code || '', ok: false, error: e.message });
+      }
+    }
+    res.json({ results, success: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length });
+  });
   router.get('/', async (req, res) => {
     const q = `%${req.query.q || ''}%`;
     const extra = table === 'customers'
@@ -38,12 +67,12 @@ function partyRouter(table) {
     res.json(await db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(req.params.id));
   });
   router.delete('/:id', async (req, res) => {
-    const used = table === 'customers'
-      ? await db.prepare('SELECT 1 FROM invoices WHERE party_id = ? UNION SELECT 1 FROM quotations WHERE party_id = ?').get(req.params.id, req.params.id)
-      : await db.prepare('SELECT 1 FROM purchase_orders WHERE party_id = ?').get(req.params.id);
-    if (used) return res.status(400).json({ error: `Cannot delete: this ${table === 'customers' ? 'customer has invoices or quotations' : 'vendor has purchase orders'}` });
-    await db.prepare(`DELETE FROM ${table} WHERE id = ? AND company_id = ?`).run(req.params.id, req.companyId);
-    res.json({ ok: true });
+    try {
+      await deleteParty(table, req.companyId, Number(req.params.id));
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(e.message === 'Not found' ? 404 : 400).json({ error: e.message });
+    }
   });
   return router;
 }
