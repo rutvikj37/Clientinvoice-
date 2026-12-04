@@ -98,9 +98,11 @@ router.delete('/signature', requireAdmin, async (req, res) => {
 router.post('/reset-sequence', requireAdmin, async (req, res) => {
   const kind = String(req.body?.kind || '');
   if (!KINDS[kind]) throw new HttpError(400, 'kind must be invoice, quotation, or po');
-  const next = await resetDocSequence(req.companyId, kind);
+  const { next, free, blocking } = await resetDocSequence(req.companyId, kind);
   const company = await present(await db.prepare('SELECT * FROM companies WHERE id = ?').get(req.companyId));
-  res.json({ ok: true, kind, next, company });
+  // Prefer the reset result for this kind so UI cannot show a stale next_numbers value.
+  if (company.next_numbers) company.next_numbers[kind] = next;
+  res.json({ ok: true, kind, next, free, blocking, company });
 });
 
 module.exports = router;

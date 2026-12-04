@@ -482,8 +482,9 @@ textarea { resize: vertical; }
 .modal-foot .spacer { flex: 1; min-width: 8px; }
 .inline-foot { padding: 16px 0 0; margin-top: 16px; }
 .toasts { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
-.toast { background: #12203d; color: #fff; padding: 11px 16px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); max-width: 380px; }
+.toast { background: #12203d; color: #fff; padding: 11px 16px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.2); max-width: 420px; }
 .toast-error { background: #b42318; }
+.toast-warn { background: #b54708; }
 .empty { text-align: center; padding: 52px 20px; color: var(--muted); line-height: 1.45; }
 .empty-title { font-weight: 600; font-size: 15px; color: var(--text); margin-bottom: 6px; }
 

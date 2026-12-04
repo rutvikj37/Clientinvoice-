@@ -95,11 +95,29 @@ async function advanceDocSeq(companyId, kind, docNo, dateStr) {
   }
 }
 
-/** Admin: reset sequence so the next document tries 001 (skips numbers that already exist). */
+/**
+ * Admin: reset sequence so the next document tries 001 (skips numbers that already exist).
+ * Returns { next, free, blocking } so Settings can show a clear client message when 001 is taken.
+ */
 async function resetDocSequence(companyId, kind) {
   const cfg = kindOf(kind);
   await db.prepare(`UPDATE companies SET ${cfg.seqField} = 1 WHERE id = ?`).run(companyId);
-  return nextDocNo(companyId, kind);
+  const next = await nextDocNo(companyId, kind);
+  const company = await getCompany(companyId);
+  const prefix = String(company[cfg.prefix] || '').replace(/\{FY\}/g, financialYear());
+  const padding = company.number_padding || 3;
+  const want001 = `${prefix}${String(1).padStart(padding, '0')}`;
+  const free = next === want001 || parseSeqSuffix(next, prefix) === 1;
+  let blocking = [];
+  if (!free) {
+    const rows = await db.prepare(
+      `SELECT id, doc_no, status FROM ${cfg.table} WHERE company_id = ? AND SUBSTRING(doc_no, 1, ?) = ?`
+    ).all(companyId, prefix.length, prefix);
+    blocking = rows
+      .filter((r) => parseSeqSuffix(r.doc_no, prefix) === 1)
+      .map((r) => ({ id: r.id, doc_no: r.doc_no, status: r.status }));
+  }
+  return { next, free, blocking };
 }
 
 function partyStateCode(p) { return p.state_code || stateCodeFor(p.state, p.gstin); }

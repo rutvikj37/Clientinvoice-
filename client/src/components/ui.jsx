@@ -9,7 +9,8 @@ export function ToastProvider({ children }) {
   const push = useCallback((message, type = 'success') => {
     const id = Math.random();
     setToasts((t) => [...t, { id, message, type }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), type === 'error' ? 6000 : 3500);
+    const ms = type === 'error' || type === 'warn' ? 7000 : 3500;
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
   }, []);
   return (
     <ToastCtx.Provider value={push}>
