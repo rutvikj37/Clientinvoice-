@@ -10,7 +10,7 @@ import { DOCS, canSend } from '../docs.js';
 const BULK = {
   invoice: [['whatsapp', 'WhatsApp', 'btn-wa'], ['download', 'Download PDFs (ZIP)'], ['issue', 'Issue drafts'], ['mark-paid', 'Mark paid'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
   quotation: [['whatsapp', 'WhatsApp', 'btn-wa'], ['email', 'Email'], ['download', 'Download PDFs (ZIP)'], ['convert', 'Convert to invoices'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
-  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (drafts only)', 'btn-danger-ghost']],
+  po: [['submit', 'Submit for approval'], ['approve', 'Approve'], ['whatsapp', 'Send WhatsApp', 'btn-wa'], ['email', 'Send email'], ['download', 'Download PDFs (ZIP)'], ['cancel', 'Cancel', 'btn-danger-ghost'], ['delete', 'Delete (draft/rejected/cancelled)', 'btn-danger-ghost']],
 };
 
 export default function DocList({ kind }) {
@@ -113,9 +113,9 @@ export default function DocList({ kind }) {
         onClick: () => confirm(`Reset PO ${r.doc_no} to draft?`) && act(() => api.post(`/purchase-orders/${r.id}/reset`), 'Reset to draft'),
       } : null,
       '-',
-      r.status === 'draft'
-        ? { label: 'Delete', danger: true, onClick: () => confirm('Delete this draft?') && act(() => api.del(`/purchase-orders/${r.id}`), 'Deleted') }
-        : { label: 'Cancel PO', danger: true, disabled: !['pending_approval', 'approved', 'sent', 'rejected'].includes(r.status), onClick: () => act(() => api.post(`/purchase-orders/${r.id}/cancel`), 'Cancelled') },
+      ['draft', 'rejected', 'cancelled'].includes(r.status)
+        ? { label: 'Delete', danger: true, onClick: () => confirm(`Delete PO ${r.doc_no}? This cannot be undone.`) && act(() => api.del(`/purchase-orders/${r.id}`), 'Deleted') }
+        : { label: 'Cancel PO', danger: true, disabled: !['pending_approval', 'approved', 'sent'].includes(r.status), onClick: () => act(() => api.post(`/purchase-orders/${r.id}/cancel`), 'Cancelled') },
     ];
   };
 

@@ -107,6 +107,9 @@ export default function DocView({ kind }) {
 
   const cancelAllowed = kind === 'invoice' ? !['cancelled', 'draft'].includes(d.status) && !(d.amount_paid > 0)
     : kind === 'quotation' ? ['draft', 'sent', 'accepted', 'rejected'].includes(d.status) : (d.allowed_actions || []).includes('cancel');
+  const deleteAllowed = kind === 'po'
+    ? ['draft', 'rejected', 'cancelled'].includes(d.status)
+    : d.status === 'draft';
 
   return (
     <>
@@ -131,10 +134,17 @@ export default function DocView({ kind }) {
           )}
           <button className="btn" onClick={async () => { const c = await api.post(`${cfg.api}/${d.id}/duplicate`); nav(`${cfg.path}/${c.id}/edit`); }}>Duplicate</button>
         </div>
-        {(cancelAllowed || d.status === 'draft') && (
+        {(cancelAllowed || deleteAllowed) && (
           <div className="action-group action-group-danger">
-            {cancelAllowed && <button className="btn btn-danger-ghost" onClick={() => setReason({ action: 'cancel', title: `Cancel this ${cfg.label.toLowerCase()}?` })}>Cancel</button>}
-            {d.status === 'draft' && <button className="btn btn-danger-ghost" onClick={async () => { if (!confirm('Delete this draft?')) return; try { await api.del(`${cfg.api}/${d.id}`); nav(cfg.path); } catch (e) { toast(e.message, 'error'); } }}>Delete</button>}
+            {cancelAllowed && !(kind === 'po' && deleteAllowed) && (
+              <button className="btn btn-danger-ghost" onClick={() => setReason({ action: 'cancel', title: `Cancel this ${cfg.label.toLowerCase()}?` })}>Cancel</button>
+            )}
+            {deleteAllowed && (
+              <button className="btn btn-danger-ghost" onClick={async () => {
+                if (!confirm(kind === 'po' ? `Delete PO ${d.doc_no}? This cannot be undone.` : 'Delete this draft?')) return;
+                try { await api.del(`${cfg.api}/${d.id}`); nav(cfg.path); } catch (e) { toast(e.message, 'error'); }
+              }}>Delete</button>
+            )}
           </div>
         )}
       </div>

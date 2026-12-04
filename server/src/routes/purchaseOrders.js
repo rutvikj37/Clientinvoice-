@@ -1,6 +1,6 @@
 const express = require('express');
 const { db, logActivity } = require('../db');
-const { createDoc, updateDoc, getDoc, listDocs, getCompany } = require('../services/documents');
+const { createDoc, updateDoc, getDoc, listDocs, getCompany, nextDocNo } = require('../services/documents');
 const { moveStock } = require('../services/inventory');
 const { shareInfo, sendEmail, sendWhatsApp, sendPdf, zipPdfs } = require('./docShared');
 const { today, round2, HttpError } = require('../services/util');
@@ -22,6 +22,22 @@ const TRANSITIONS = {
   // Back to editable draft before any goods receipt
   reset: { from: ['pending_approval', 'approved', 'sent', 'rejected', 'cancelled'] },
 };
+
+/** Hard-delete only when no goods flow has started — clean up drafts / rejected / cancelled test POs. */
+const DELETABLE = new Set(['draft', 'rejected', 'cancelled']);
+
+async function deletePo(companyId, po) {
+  if (!DELETABLE.has(po.status)) {
+    throw new HttpError(400, `${po.doc_no}: only draft, rejected, or cancelled POs can be deleted. Cancel it instead.`);
+  }
+  const received = (await db.prepare('SELECT COALESCE(SUM(received_qty),0) AS r FROM po_items WHERE doc_id = ?').get(po.id)).r;
+  if (received > 0) {
+    throw new HttpError(400, `${po.doc_no}: cannot delete after goods have been received`);
+  }
+  await db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(po.id);
+  // Clear a stale high po_seq_next when the FY prefix has no remaining docs.
+  await nextDocNo(companyId, 'po', po.doc_date);
+}
 
 const router = express.Router();
 const bulkRouter = express.Router();
@@ -63,8 +79,7 @@ router.put('/:id', async (req, res) => {
 });
 router.delete('/:id', async (req, res) => {
   const po = await mustGet(req);
-  if (po.status !== 'draft') throw new HttpError(400, 'Only draft POs can be deleted. Cancel it instead.');
-  await db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(po.id);
+  await deletePo(req.companyId, po);
   res.json({ ok: true });
 });
 router.post('/:id/duplicate', async (req, res) => {
@@ -184,7 +199,7 @@ bulkRouter.post('/:action', async (req, res) => {
       else if (action === 'email') extra = await send(req, po, { channel: 'email' });
       else if (action === 'whatsapp') extra = await send(req, po, { channel: 'whatsapp' });
       else if (action === 'cancel') { transition(req, po, 'cancel'); await setStatus(po.id, 'cancelled'); await logActivity(req.companyId, 'po', po.id, 'cancelled', null, req.user.id); }
-      else if (action === 'delete') { if (po.status !== 'draft') throw new HttpError(400, 'only drafts can be deleted'); await db.prepare('DELETE FROM purchase_orders WHERE id = ?').run(po.id); }
+      else if (action === 'delete') { await deletePo(req.companyId, po); }
       else throw new HttpError(400, `Unknown action ${action}`);
       results.push({ id, doc_no: po.doc_no, party: po.party?.name, ok: true, ...extra });
     } catch (e) { results.push({ id, doc_no: po.doc_no, party: po.party?.name, ok: false, error: e.message }); }
