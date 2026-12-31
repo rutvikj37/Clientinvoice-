@@ -10,7 +10,7 @@ Document fields and the PDF layout follow the client's own PO / Quotation Excel 
 |---|---|
 | **Login** | Email + password accounts per company. Admin and Staff roles; admins approve POs and manage settings. |
 | **Company settings** | Name, address, GST No., PAN, logo, bank details, numbering prefixes (`MCH/{FY}/` → `MCH/2026-27/001`, restarts each April), default payment terms / transport / place of supply, general conditions, SMTP email, WhatsApp API, team members. |
-| **Invoices** | Create / edit / issue / duplicate / cancel, record payments (part or full), overdue tracking, PDF, Excel export. Per-row action menu and bulk actions (WhatsApp, email, ZIP of PDFs, issue, mark paid, cancel, delete drafts). Issuing an invoice deducts stock; cancelling returns it. |
+| **Invoices** | Create / edit / issue / duplicate / cancel, record payments (part or full), overdue tracking, PDF, Excel export. Invoice No. can be typed by hand or left as the next sequence number. Per-row action menu and bulk actions (WhatsApp, email, ZIP of PDFs, issue, mark paid, cancel, delete drafts). Issuing an invoice deducts stock; cancelling returns it. |
 | **Quotations** | Draft → Sent → Accepted → **Convert to invoice** in one click. Rejected / cancelled / reopen. |
 | **Purchase orders** | Draft → Submit → **Approval** (admin) → Send to vendor (WhatsApp / email) → **Receive goods (GRN)**, partial or full → Closed. Receiving adds stock and updates purchase price. Rejected POs can be edited and resubmitted. |
 | **Inventory** | Items with Item Code, HSN, UOM, sell / cost price, GST %, reorder level. Stock in / out / physical-count adjustments, full movement history, low-stock alerts. |

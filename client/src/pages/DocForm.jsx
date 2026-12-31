@@ -32,7 +32,7 @@ export default function DocForm({ kind }) {
           setF({ ...d, items: d.items.map((it) => ({ ...it, discount_pct: it.discount_pct || '' })) });
         } else {
           setF({
-            doc_no: '', party_id: params.get('party_id') || '', doc_date: today(), due_date: '', delivery_date: '', place_of_supply: '',
+            doc_no: kind === 'invoice' ? (c.next_numbers?.invoice || '') : '', party_id: params.get('party_id') || '', doc_date: today(), due_date: '', delivery_date: '', place_of_supply: '',
             contact_person: '', contact_phone: c.phone || '', contact_email: c.email || '', payment_terms: '', transport: c.default_transport || '',
             reference: '', remarks: '', terms: c[`${kind === 'quotation' ? 'quote' : kind}_terms`] || '', shipping: 0, delivery_address: '',
             items: [blankItem()],
@@ -85,12 +85,13 @@ export default function DocForm({ kind }) {
     if (!f.party_id) return toast(`Select a ${cfg.party.toLowerCase()}`, 'error');
     const items = f.items.filter((it) => it.description || it.item_code);
     if (!items.length) return toast('Add at least one item', 'error');
+    if (kind === 'invoice' && id && !String(f.doc_no || '').trim()) return toast('Invoice number is required', 'error');
     setSaving(true);
     try {
-      // Document numbers are always assigned by the sequence — never sent manually on create.
-      const { doc_no: _ignored, ...rest } = f;
+      const { doc_no: typedNo, ...rest } = f;
       const body = { ...rest, items, status: mode === 'draft' ? 'draft' : undefined };
-      if (id) body.doc_no = f.doc_no; // keep existing number on edit (server also ignores changes)
+      // Invoices: send the typed number (empty on create = auto). Quotations and POs stay sequence-only.
+      if (kind === 'invoice') body.doc_no = String(typedNo || '').trim();
       const d = id ? await api.put(`${cfg.api}/${id}`, body) : await api.post(cfg.api, body);
       if (kind === 'po' && mode === 'submit') await api.post(`/purchase-orders/${d.id}/submit`);
       toast(`${cfg.label} ${d.doc_no} saved`);
@@ -99,6 +100,7 @@ export default function DocForm({ kind }) {
   };
 
   const nextNo = company.next_numbers?.[kind];
+  const canEditInvoiceNo = kind === 'invoice' && (!id || (['draft', 'unpaid'].includes(f.status) && !(Number(f.amount_paid) > 0)));
   return (
     <>
       <PageHead title={id ? `Edit ${cfg.label} ${f.doc_no}` : `New ${cfg.label}`}>
@@ -114,8 +116,10 @@ export default function DocForm({ kind }) {
         <div className="card">
           <h3 className="card-title">Document details</h3>
           <div className="form-grid">
-            <Field label={cfg.noLabel} hint={!id ? 'Assigned automatically from your sequence' : 'Number is fixed after creation'}>
-              <input value={id ? f.doc_no : (nextNo || '')} readOnly disabled placeholder="Auto" />
+            <Field label={cfg.noLabel} hint={canEditInvoiceNo ? 'Type your own number, or keep the suggested one. Leave blank on a new invoice to auto-assign.' : (!id ? 'Assigned automatically from your sequence' : 'Number is fixed after creation')}>
+              {canEditInvoiceNo
+                ? <input value={f.doc_no || ''} onChange={set('doc_no')} maxLength={64} placeholder={nextNo || 'e.g. MCH/2026-27/001'} />
+                : <input value={id ? f.doc_no : (nextNo || '')} readOnly disabled placeholder="Auto" />}
             </Field>
             <Field label={cfg.dateLabel}><input type="date" value={f.doc_date} onChange={set('doc_date')} /></Field>
             {cfg.dueLabel && <Field label={cfg.dueLabel} hint={!id && !f.due_date ? `Default: +${kind === 'quotation' ? company.quote_validity_days : company.default_due_days} days` : null}><input type="date" value={f.due_date || ''} onChange={set('due_date')} /></Field>}

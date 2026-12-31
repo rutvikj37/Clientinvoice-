@@ -86,7 +86,7 @@ export default function Settings() {
             <SaveBtn />
           </>)}
           {tab === 'documents' && (<>
-            <p className="muted small">Document numbers are assigned automatically from these prefixes — use <code>{'{FY}'}</code> for the financial year (e.g. 2026-27). Numbering restarts at 001 every April when the FY changes.</p>
+            <p className="muted small">Document numbers are assigned automatically from these prefixes — use <code>{'{FY}'}</code> for the financial year (e.g. 2026-27). Numbering restarts at 001 every April when the FY changes. On invoices you can also type a custom number.</p>
             <div className="form-grid cols-3">
               <Field label="Invoice prefix" hint={`Next: ${c.next_numbers?.invoice}`}><input value={c.invoice_prefix || ''} onChange={set('invoice_prefix')} /></Field>
               <Field label="Quotation prefix" hint={`Next: ${c.next_numbers?.quotation}`}><input value={c.quote_prefix || ''} onChange={set('quote_prefix')} /></Field>

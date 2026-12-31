@@ -30,6 +30,22 @@ const kindOf = (k) => {
 
 const getCompany = async (companyId) => db.prepare('SELECT * FROM companies WHERE id = ?').get(companyId);
 
+/** Trim and validate a user-typed document number. Empty means "assign from the sequence". */
+function cleanDocNo(raw, label = 'Document') {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (s.length > 64) throw new HttpError(400, `${label} number must be 64 characters or less`);
+  if (/[\x00-\x1f]/.test(s)) throw new HttpError(400, `${label} number contains invalid characters`);
+  return s;
+}
+
+async function docNoTaken(cfg, companyId, docNo, exceptId = null) {
+  if (exceptId) {
+    return Boolean(await db.prepare(`SELECT 1 FROM ${cfg.table} WHERE company_id = ? AND doc_no = ? AND id <> ?`).get(companyId, docNo, exceptId));
+  }
+  return Boolean(await db.prepare(`SELECT 1 FROM ${cfg.table} WHERE company_id = ? AND doc_no = ?`).get(companyId, docNo));
+}
+
 /** Indian financial year (Apr–Mar) label, e.g. 2026-27 */
 function financialYear(dateStr = today()) {
   const [y, m] = dateStr.slice(0, 7).split('-').map(Number);
@@ -219,15 +235,13 @@ async function createDoc(kind, companyId, user, data, { source = 'manual', batch
   const interstate = isInterstate(company, party);
   const t = computeTotals(items, { interstate, shipping: data.shipping, roundOff: kind !== 'po' });
   const h = buildHeader(kind, company, party, data, null, user);
-  // Numbers always come from the sequence. Excel bulk may supply a number only when it is not a sequence-style MCH/… code.
-  let docNo = source === 'bulk' ? String(data.doc_no || '').trim() : '';
-  let autoNumber = !docNo;
+  // Typed number wins (manual invoice create and Excel bulk). Empty means take the next sequence number.
+  let docNo = cleanDocNo(data.doc_no, cfg.label);
   if (docNo) {
-    if (await db.prepare(`SELECT 1 FROM ${cfg.table} WHERE company_id = ? AND doc_no = ?`).get(companyId, docNo))
+    if (await docNoTaken(cfg, companyId, docNo))
       throw new HttpError(409, `${cfg.label} number ${docNo} already exists`);
   } else {
     docNo = await nextDocNo(companyId, kind, h.doc_date);
-    autoNumber = true;
   }
   const st = status || (data.status === 'draft' ? 'draft' : cfg.defaultStatus);
 
@@ -244,7 +258,8 @@ async function createDoc(kind, companyId, user, data, { source = 'manual', batch
   if (kind === 'invoice' && data.quotation_id) { cols.push('quotation_id'); vals.push(data.quotation_id); }
   const info = await db.prepare(`INSERT INTO ${cfg.table} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...vals);
   await insertItems(cfg, info.lastInsertRowid, t.lines);
-  if (autoNumber) await advanceDocSeq(companyId, kind, docNo, h.doc_date);
+  // If the number belongs to the company series (auto or typed MCH/2026-27/004), keep the sequence ahead of it.
+  await advanceDocSeq(companyId, kind, docNo, h.doc_date);
   await logActivity(companyId, cfg.entity, info.lastInsertRowid, 'created', source === 'bulk' ? 'Created from Excel upload' : null, user?.id);
   return db.prepare(`SELECT * FROM ${cfg.table} WHERE id = ?`).get(info.lastInsertRowid);
 }
@@ -255,8 +270,9 @@ const FIELD_LABELS = {
   payment_terms: 'Payment terms', transport: 'Transport', reference: 'Reference', remarks: 'Remarks', terms: 'Terms',
 };
 
-function summarizeDocChanges(cfg, doc, oldItems, party, h, t) {
+function summarizeDocChanges(cfg, doc, oldItems, party, h, t, nextDocNo) {
   const parts = [];
+  if (nextDocNo && nextDocNo !== doc.doc_no) parts.push(`No. ${doc.doc_no} → ${nextDocNo}`);
   if (Number(doc.party_id) !== Number(party.id)) parts.push(`${cfg.partyLabel} → ${party.name}`);
   for (const f of HEADER_FIELDS) {
     const prev = doc[f] == null ? '' : String(doc[f]);
@@ -287,17 +303,29 @@ async function updateDoc(kind, companyId, user, id, data, { beforeSave } = {}) {
   const interstate = isInterstate(company, party);
   const t = computeTotals(items, { interstate, shipping: data.shipping ?? doc.shipping, roundOff: kind !== 'po' });
   const h = buildHeader(kind, company, party, data, doc, user);
+  let nextNo = doc.doc_no;
+  if (kind === 'invoice' && data.doc_no !== undefined) {
+    const requested = cleanDocNo(data.doc_no, cfg.label);
+    if (!requested) throw new HttpError(400, 'Invoice number is required');
+    if (requested !== doc.doc_no) {
+      if (await docNoTaken(cfg, companyId, requested, id))
+        throw new HttpError(409, `${cfg.label} number ${requested} already exists`);
+      nextNo = requested;
+    }
+  }
   if (beforeSave) await beforeSave(doc);
-  const detail = summarizeDocChanges(cfg, doc, oldItems, party, h, t);
+  const detail = summarizeDocChanges(cfg, doc, oldItems, party, h, t, nextNo);
   const sets = ['party_id = ?', 'is_interstate = ?', ...HEADER_FIELDS.map((f) => `${f} = ?`),
     'subtotal = ?', 'discount_total = ?', 'taxable_total = ?', 'cgst = ?', 'sgst = ?', 'igst = ?', 'tax_total = ?', 'shipping = ?', 'round_off = ?', 'total = ?',
     'updated_at = CURRENT_TIMESTAMP'];
   const vals = [party.id, interstate ? 1 : 0, ...HEADER_FIELDS.map((f) => h[f] ?? null),
     t.subtotal, t.discount_total, t.taxable_total, t.cgst, t.sgst, t.igst, t.tax_total, t.shipping, t.round_off, t.total];
+  if (nextNo !== doc.doc_no) { sets.push('doc_no = ?'); vals.push(nextNo); }
   if (kind === 'po' && data.delivery_address !== undefined) { sets.push('delivery_address = ?'); vals.push(data.delivery_address || null); }
   await db.prepare(`UPDATE ${cfg.table} SET ${sets.join(', ')} WHERE id = ?`).run(...vals, id);
   await db.prepare(`DELETE FROM ${cfg.items} WHERE doc_id = ?`).run(id);
   await insertItems(cfg, id, t.lines);
+  if (nextNo !== doc.doc_no) await advanceDocSeq(companyId, kind, nextNo, h.doc_date);
   await logActivity(companyId, cfg.entity, id, 'updated', detail, user?.id);
   return db.prepare(`SELECT * FROM ${cfg.table} WHERE id = ?`).get(id);
 }
@@ -333,6 +361,6 @@ async function listDocs(kind, companyId, { status, party_id, from, to, q, batch_
 }
 
 module.exports = {
-  KINDS, kindOf, getCompany, financialYear, parseSeqSuffix, nextDocNo, advanceDocSeq, resetDocSequence,
+  KINDS, kindOf, getCompany, financialYear, parseSeqSuffix, cleanDocNo, nextDocNo, advanceDocSeq, resetDocSequence,
   isInterstate, normaliseItems, createDoc, updateDoc, getDoc, listDocs, HEADER_FIELDS,
 };
